@@ -1,17 +1,15 @@
 name: Endzr-NPCS
 version: 1.0.0-SNAPSHOT
 main: de.endzrtpgg.endzrnpcs.EndzrNPCS
-api-version: '1.21.11'
+api-version: '1.21'
 authors: [endzrtpgg]
-description: Advanced NPC plugin for Paper 1.21.11
-
+description: NPC plugin for Paper 1.21.11
 commands:
   endzrnpcs:
     description: Main command for Endzr-NPCS
-    usage: /EndzrNPCS <create|remove|target|targetall|attackable|attackableall|kit|reload>
+    usage: /EndzrNPCS <create|remove|reload>
     aliases: [enpcs]
     permission: endzrnpcs.admin
-
 permissions:
   endzrnpcs.admin:
     description: Allows use of Endzr-NPCS administration commands
