@@ -185,17 +185,11 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
             String npcKey = npc.name.toLowerCase(Locale.ROOT);
             UUID targetId = targets.get(npcKey);
             Player target = targetId == null ? null : Bukkit.getPlayer(targetId);
-            if (target == null && attackableOverrides.getOrDefault(npcKey, attackableAll)) {
-                target = Bukkit.getOnlinePlayers().stream()
-                        .filter(p -> p.getWorld().equals(npc.location.getWorld()) && !p.isDead())
-                        .filter(p -> p.getLocation().distanceSquared(npc.location) <= 256)
-                        .min(Comparator.comparingDouble(p -> p.getLocation().distanceSquared(npc.location)))
-                        .orElse(null);
-            }
-            if (target != null && target.getWorld().equals(npc.location.getWorld())) {
+            // NPCs never select players automatically: they only engage an explicitly assigned target.
+            if (target != null && target.getWorld().equals(npc.location.getWorld()) && !target.isDead()) {
                 double distance = npc.location.distanceSquared(target.getLocation());
                 if (distance > 2.8 * 2.8) moveToward(npc, target.getLocation());
-                else if (System.currentTimeMillis() - npc.lastAttack >= 1000 && !target.isDead()) {
+                else if (System.currentTimeMillis() - npc.lastAttack >= 1000) {
                     target.damage(2.0);
                     npc.lastAttack = System.currentTimeMillis();
                 }
