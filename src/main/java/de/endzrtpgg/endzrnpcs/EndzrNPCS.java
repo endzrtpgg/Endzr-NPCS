@@ -113,7 +113,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 if (args[1].equalsIgnoreCase("all")) {
                     int count = npcs.size();
                     for (ManagedNpc npc : npcs.values()) despawnEverywhere(npc);
-                    npcs.clear(); targets.clear(); attackableOverrides.clear(); saveNpcs();
+                    npcs.clear(); targets.clear(); npcTargets.clear(); attackableOverrides.clear(); saveNpcs();
                     sender.sendMessage(PREFIX + ChatColor.GREEN + count + " NPC(s) entfernt.");
                 } else {
                     ManagedNpc npc = npcs.remove(args[1].toLowerCase(Locale.ROOT));
@@ -122,7 +122,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 }
             }
             case "target" -> {
-                if (args.length < 3) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS target <NPC> <Spieler|none>"); return true; }
+                if (args.length < 3) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS target <NPC> <Spieler|NPC|none>"); return true; }
                 ManagedNpc npc = npcs.get(args[1].toLowerCase(Locale.ROOT));
                 if (npc == null) { sender.sendMessage(PREFIX + ChatColor.RED + "NPC nicht gefunden."); return true; }
                 if (args[2].equalsIgnoreCase("none")) { targets.remove(npc.name.toLowerCase(Locale.ROOT)); npcTargets.remove(npc.name.toLowerCase(Locale.ROOT)); sender.sendMessage(PREFIX + "Ziel entfernt; NPC streift wieder umher."); return true; }
@@ -181,6 +181,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 for (ManagedNpc npc : npcs.values()) despawnEverywhere(npc);
                 npcs.clear();
                 targets.clear();
+                npcTargets.clear();
                 attackableOverrides.clear();
                 reloadConfig();
                 attackableAll = getConfig().getBoolean("settings.attackable-all", true);
@@ -304,7 +305,9 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
             String npcKey = npc.name.toLowerCase(Locale.ROOT);
             UUID targetId = targets.get(npcKey);
             Player target = targetId == null ? null : Bukkit.getPlayer(targetId);
-            // NPCs never select players automatically: they only engage an explicitly assigned target.
+            String npcTargetKey = npcTargets.get(npcKey);
+            ManagedNpc targetNpc = npcTargetKey == null ? null : npcs.get(npcTargetKey);
+            // Targets are exclusively assigned by commands; no automatic target selection.
             if (target != null && target.getWorld().equals(npc.location.getWorld()) && !target.isDead()) {
                 double distance = npc.location.distanceSquared(target.getLocation());
                 if (distance > 2.8 * 2.8) moveToward(npc, target.getLocation());
@@ -312,8 +315,25 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                     target.damage(2.0);
                     npc.lastAttack = System.currentTimeMillis();
                 }
+            } else if (targetNpc != null && targetNpc != npc && targetNpc.location.getWorld().equals(npc.location.getWorld())) {
+                double distance = npc.location.distanceSquared(targetNpc.location);
+                if (distance > 2.8 * 2.8) moveToward(npc, targetNpc.location);
+                else if (System.currentTimeMillis() - npc.lastAttack >= 1000) {
+                    targetNpc.health -= 2.0;
+                    npc.lastAttack = System.currentTimeMillis();
+                    if (targetNpc.health <= 0) {
+                        despawnEverywhere(targetNpc);
+                        npcs.remove(npcTargetKey);
+                        targets.remove(npcTargetKey);
+                        npcTargets.remove(npcTargetKey);
+                        npcTargets.values().removeIf(npcTargetKey::equals);
+                        attackableOverrides.remove(npcTargetKey);
+                        saveNpcs();
+                    }
+                }
             } else {
                 if (targetId != null) targets.remove(npcKey);
+                if (npcTargetKey != null) npcTargets.remove(npcKey);
                 if (npc.destination == null || npc.location.distanceSquared(npc.destination) < 1.5) npc.destination = randomDestination(npc.location);
                 if (npc.destination != null) moveToward(npc, npc.destination);
             }
