@@ -1,13 +1,13 @@
 # Endzr-NPCS
 
-Advanced player-style NPC plugin for **Paper 1.21.11**.
+Packet-based player-style NPC foundation for **Paper 1.21.11**.
 
 ## Requirements
 
 - Paper 1.21.11
 - Java 21
-- Maven 3.9+
-- **Citizens 2.0.35 or compatible** installed on the server (required for real player NPC entities, skins and navigation)
+- **PacketEvents 2.11.1** installed as a separate server plugin
+- Citizens is **not** required
 
 ## Build
 
@@ -15,42 +15,35 @@ Advanced player-style NPC plugin for **Paper 1.21.11**.
 mvn clean verify
 ```
 
-The plugin JAR is generated at `target/Endzr-NPCS.jar`. GitHub Actions builds it automatically on pushes to `main`; download the `Endzr-NPCS` artifact from the Actions run.
+The JAR is generated at `target/Endzr-NPCS.jar`. GitHub Actions builds it on pushes to `main`; download the `Endzr-NPCS` artifact from the successful Actions run.
 
-## Implemented
+## Implemented in the PacketEvents migration
 
-- Real player-type NPCs through Citizens, with skin lookup by player name
-- Named NPC creation and batches of randomly named/skinned NPCs
-- Removal of one managed NPC or all managed NPCs without touching unrelated entities
-- Persistent list of NPCs managed by this plugin and per-NPC attack protection
-- Explicit targets: online players or other managed NPCs; clear targets with `none`
-- Global target assignment to all managed NPCs
-- NPC navigation with water avoidance, faster-than-walk movement settings and idle roaming
-- Basic hazard checks for roaming destinations (lava, fire and magma)
-- Default player damage permission, with per-NPC and global protection controls
-- Copy a player's inventory, armor and offhand to all spawned NPCs
-- Command permissions, tab completion and configuration reload
+- Creates client-side player-shaped NPCs using PacketEvents' NPC packet API
+- Creates named NPCs and batches of randomly named NPCs
+- Removes one managed NPC or all managed NPCs without touching unrelated entities
+- Persists NPC names, UUIDs, entity IDs and locations
+- Sends NPCs to players in the same world and removes them from the client when they leave/change world
+- Basic autonomous roaming with simple obstacle step-up and destination checks
+- Optional movement toward a selected online player, or toward a shared target
+- Basic checks to avoid lava, fire, magma and unsafe roaming destinations
 
-## Commands
+## Commands currently available
 
 | Command | Description |
 |---|---|
-| `/EndzrNPCS create <Name>` | Create a named NPC using a matching skin name |
-| `/EndzrNPCS create random <Amount>` | Create 1–25 randomly named/skinned NPCs |
+| `/EndzrNPCS create <Name>` | Create a named packet NPC |
+| `/EndzrNPCS create random <Amount>` | Create 1–25 randomly named NPCs |
 | `/EndzrNPCS remove <Name>` | Remove one managed NPC |
 | `/EndzrNPCS remove all` | Remove all NPCs managed by this plugin |
-| `/EndzrNPCS target <NPC> <Player-or-NPC>` | Set a target |
-| `/EndzrNPCS target <NPC> none` | Clear one NPC's target |
-| `/EndzrNPCS targetall <Player>` | Set the target for all managed NPCs |
-| `/EndzrNPCS targetall none` | Clear all explicit targets |
-| `/EndzrNPCS attackable <NPC> all` | Allow players to damage an NPC |
-| `/EndzrNPCS attackable <NPC> none` | Protect an NPC from damage |
-| `/EndzrNPCS attackableall <all-or-none>` | Set damage permission for every managed NPC |
-| `/EndzrNPCS Kit giveall` | Copy the sender's inventory, armor and offhand to all spawned NPCs |
-| `/EndzrNPCS reload` | Reload configuration |
+| `/EndzrNPCS target <NPC> <Player>` | Make an NPC move toward an online player |
+| `/EndzrNPCS target <NPC> none` | Clear the movement target |
+| `/EndzrNPCS targetall <Player>` | Set the movement target for all NPCs |
+| `/EndzrNPCS targetall none` | Clear all movement targets |
+| `/EndzrNPCS reload` | Save current NPC data |
 
-## Current limitations
+## Not implemented yet
 
-This is a working first implementation, not a claim that every advanced behavior is finished. Advanced combat tactics, deliberate shield behavior, cobweb placement, and more sophisticated combat decision-making still need implementation and live-server testing. Citizens is a required server plugin; Endzr-NPCS does not bundle Citizens.
+This migration is the first Citizens-free packet-NPC foundation, **not the full feature set**. Skin texture lookup, real server-side hitboxes and damage handling, equipment synchronization, inventory copying, attack protection, advanced navigation, and combat behaviors are not implemented in this build. Packet NPCs are client-side player models; they are not yet full server-side player entities.
 
-Teams and group mechanics are intentionally excluded.
+Teams and group mechanics remain intentionally excluded.
