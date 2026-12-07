@@ -5,6 +5,7 @@ import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
+import io.github.retrooper.packetevents.util.SpigotConversionUtil;
 import com.github.retrooper.packetevents.protocol.npc.NPC;
 import com.github.retrooper.packetevents.protocol.player.UserProfile;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoRemove;
@@ -137,6 +138,19 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 for (ManagedNpc npc : npcs.values()) targets.put(npc.name.toLowerCase(Locale.ROOT), target.getUniqueId());
                 sender.sendMessage(PREFIX + "Alle NPCs bewegen sich auf " + target.getName() + " zu.");
             }
+            case "kit" -> {
+                if (args.length < 2 || !args[1].equalsIgnoreCase("giveall")) {
+                    sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS Kit giveall");
+                    return true;
+                }
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(PREFIX + "Nur Spieler können ihr Inventar als NPC-Kit verteilen.");
+                    return true;
+                }
+                for (ManagedNpc npc : npcs.values()) applyKit(npc, player);
+                saveNpcs();
+                sender.sendMessage(PREFIX + ChatColor.GREEN + "Dein Inventar wurde auf " + npcs.size() + " NPC(s) übertragen und gespeichert.");
+            }
             case "attackable" -> {
                 if (args.length < 3) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS attackable <NPC> <all|none>"); return true; }
                 String key = args[1].toLowerCase(Locale.ROOT);
@@ -173,6 +187,38 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
             default -> help(sender);
         }
         return true;
+    }
+
+    private void applyKit(ManagedNpc npc, Player source) {
+        org.bukkit.inventory.PlayerInventory inventory = source.getInventory();
+        npc.packetNpc.setMainHand(toPacketItem(inventory.getItemInMainHand()));
+        npc.packetNpc.setOffHand(toPacketItem(inventory.getItemInOffHand()));
+        npc.packetNpc.setHelmet(toPacketItem(inventory.getHelmet()));
+        npc.packetNpc.setChestplate(toPacketItem(inventory.getChestplate()));
+        npc.packetNpc.setLeggings(toPacketItem(inventory.getLeggings()));
+        npc.packetNpc.setBoots(toPacketItem(inventory.getBoots()));
+        npc.packetNpc.updateEquipment();
+        String path = "npcs." + npc.name.toLowerCase(Locale.ROOT) + ".kit.";
+        getConfig().set(path + "main", inventory.getItemInMainHand());
+        getConfig().set(path + "off", inventory.getItemInOffHand());
+        getConfig().set(path + "helmet", inventory.getHelmet());
+        getConfig().set(path + "chestplate", inventory.getChestplate());
+        getConfig().set(path + "leggings", inventory.getLeggings());
+        getConfig().set(path + "boots", inventory.getBoots());
+    }
+
+    private com.github.retrooper.packetevents.protocol.item.ItemStack toPacketItem(org.bukkit.inventory.ItemStack item) {
+        if (item == null || item.getType().isAir()) return com.github.retrooper.packetevents.protocol.item.ItemStack.EMPTY;
+        return SpigotConversionUtil.fromBukkitItemStack(item);
+    }
+
+    private void loadKit(ManagedNpc npc, String path) {
+        npc.packetNpc.setMainHand(toPacketItem(getConfig().getItemStack(path + "kit.main")));
+        npc.packetNpc.setOffHand(toPacketItem(getConfig().getItemStack(path + "kit.off")));
+        npc.packetNpc.setHelmet(toPacketItem(getConfig().getItemStack(path + "kit.helmet")));
+        npc.packetNpc.setChestplate(toPacketItem(getConfig().getItemStack(path + "kit.chestplate")));
+        npc.packetNpc.setLeggings(toPacketItem(getConfig().getItemStack(path + "kit.leggings")));
+        npc.packetNpc.setBoots(toPacketItem(getConfig().getItemStack(path + "kit.boots")));
     }
 
     private void createNpc(Player creator, String name) {
@@ -341,6 +387,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 NPC packetNpc = new NPC(new UserProfile(uuid, name), entityId);
                 ManagedNpc managed = new ManagedNpc(name, location, packetNpc);
                 managed.health = Math.max(0.0, Math.min(20.0, getConfig().getDouble(path + "health", 20.0)));
+                loadKit(managed, path);
                 npcs.put(key.toLowerCase(Locale.ROOT), managed);
             } catch (RuntimeException ex) {
                 getLogger().warning("NPC-Daten konnten nicht geladen werden: " + key);
@@ -386,6 +433,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         sender.sendMessage("/EndzrNPCS create <Name> | create random <Anzahl>");
         sender.sendMessage("/EndzrNPCS remove <Name|all> | reload");
         sender.sendMessage("/EndzrNPCS target <NPC> <Spieler|none> | targetall <Spieler|none>");
+        sender.sendMessage("/EndzrNPCS Kit giveall");
         sender.sendMessage("/EndzrNPCS attackable <NPC> <all|none> | attackableall <all|none>");
     }
 
