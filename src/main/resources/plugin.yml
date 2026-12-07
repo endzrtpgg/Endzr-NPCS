@@ -1,14 +1,14 @@
 name: Endzr-NPCS
-version: 1.0.0
+version: 1.1.0
 main: de.endzrtpgg.endzrnpcs.EndzrNPCS
 api-version: '1.21'
-depend: [Citizens]
+depend: [packetevents]
 authors: [endzrtpgg]
-description: Player NPCs, skins, navigation and combat for Paper 1.21.11
+description: Packet-based player NPCs for Paper 1.21.11
 commands:
   endzrnpcs:
     description: Manage Endzr-NPCS
-    usage: /EndzrNPCS <create|remove|target|targetall|attackable|attackableall|kit|reload>
+    usage: /EndzrNPCS <create|remove|target|targetall|reload>
     aliases: [enpcs]
     permission: endzrnpcs.admin
 permissions:
