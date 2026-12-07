@@ -32,6 +32,12 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
 
     @Override public void onEnable() {
         saveDefaultConfig();
+        attackableAll = getConfig().getBoolean("settings.attackable-all", true);
+        if (getConfig().isConfigurationSection("settings.attackable-overrides")) {
+            for (String key : Objects.requireNonNull(getConfig().getConfigurationSection("settings.attackable-overrides")).getKeys(false)) {
+                attackableOverrides.put(key.toLowerCase(Locale.ROOT), getConfig().getBoolean("settings.attackable-overrides." + key));
+            }
+        }
         loadNpcs();
         Objects.requireNonNull(getCommand("endzrnpcs")).setExecutor(this::command);
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -85,12 +91,12 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 if (args[1].equalsIgnoreCase("all")) {
                     int count = npcs.size();
                     for (ManagedNpc npc : npcs.values()) despawnEverywhere(npc);
-                    npcs.clear(); targets.clear(); saveNpcs();
+                    npcs.clear(); targets.clear(); attackableOverrides.clear(); saveNpcs();
                     sender.sendMessage(PREFIX + ChatColor.GREEN + count + " NPC(s) entfernt.");
                 } else {
                     ManagedNpc npc = npcs.remove(args[1].toLowerCase(Locale.ROOT));
                     if (npc == null) sender.sendMessage(PREFIX + ChatColor.RED + "NPC nicht gefunden.");
-                    else { despawnEverywhere(npc); targets.remove(npc.name.toLowerCase(Locale.ROOT)); saveNpcs(); sender.sendMessage(PREFIX + "NPC entfernt."); }
+                    else { despawnEverywhere(npc); targets.remove(npc.name.toLowerCase(Locale.ROOT)); attackableOverrides.remove(npc.name.toLowerCase(Locale.ROOT)); saveNpcs(); sender.sendMessage(PREFIX + "NPC entfernt."); }
                 }
             }
             case "target" -> {
@@ -127,9 +133,20 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 sender.sendMessage(PREFIX + "Standard-Angreifbarkeit: " + args[1] + ". Einzelne NPC-Einstellungen bleiben bestehen.");
             }
             case "reload" -> {
+                for (ManagedNpc npc : npcs.values()) despawnEverywhere(npc);
+                npcs.clear();
+                targets.clear();
+                attackableOverrides.clear();
                 reloadConfig();
+                attackableAll = getConfig().getBoolean("settings.attackable-all", true);
+                if (getConfig().isConfigurationSection("settings.attackable-overrides")) {
+                    for (String key : Objects.requireNonNull(getConfig().getConfigurationSection("settings.attackable-overrides")).getKeys(false)) {
+                        attackableOverrides.put(key.toLowerCase(Locale.ROOT), getConfig().getBoolean("settings.attackable-overrides." + key));
+                    }
+                }
                 loadNpcs();
-                sender.sendMessage(PREFIX + ChatColor.GREEN + "Konfiguration neu geladen.");
+                for (Player online : Bukkit.getOnlinePlayers()) spawnFor(online);
+                sender.sendMessage(PREFIX + ChatColor.GREEN + "Konfiguration neu geladen; NPCs wurden einmalig wiederhergestellt.");
             }
             default -> help(sender);
         }
@@ -282,6 +299,11 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
 
     private void saveNpcs() {
         getConfig().set("npcs", null);
+        getConfig().set("settings.attackable-all", attackableAll);
+        getConfig().set("settings.attackable-overrides", null);
+        for (Map.Entry<String, Boolean> setting : attackableOverrides.entrySet()) {
+            getConfig().set("settings.attackable-overrides." + setting.getKey(), setting.getValue());
+        }
         for (Map.Entry<String, ManagedNpc> entry : npcs.entrySet()) {
             ManagedNpc npc = entry.getValue();
             String path = "npcs." + entry.getKey() + ".";
