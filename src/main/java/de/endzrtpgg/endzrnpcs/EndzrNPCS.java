@@ -32,6 +32,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
     private static final String PREFIX = ChatColor.GOLD + "[Endzr-NPCS] " + ChatColor.RESET;
     private final Map<String, ManagedNpc> npcs = new LinkedHashMap<>();
     private final Map<String, UUID> targets = new HashMap<>();
+    private final Map<String, String> npcTargets = new HashMap<>();
     private final Map<String, Boolean> attackableOverrides = new HashMap<>();
     private boolean attackableAll = true;
     private PacketListenerAbstract interactionListener;
@@ -124,15 +125,23 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 if (args.length < 3) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS target <NPC> <Spieler|none>"); return true; }
                 ManagedNpc npc = npcs.get(args[1].toLowerCase(Locale.ROOT));
                 if (npc == null) { sender.sendMessage(PREFIX + ChatColor.RED + "NPC nicht gefunden."); return true; }
-                if (args[2].equalsIgnoreCase("none")) { targets.remove(npc.name.toLowerCase(Locale.ROOT)); sender.sendMessage(PREFIX + "Ziel entfernt; NPC streift wieder umher."); return true; }
+                if (args[2].equalsIgnoreCase("none")) { targets.remove(npc.name.toLowerCase(Locale.ROOT)); npcTargets.remove(npc.name.toLowerCase(Locale.ROOT)); sender.sendMessage(PREFIX + "Ziel entfernt; NPC streift wieder umher."); return true; }
                 Player target = Bukkit.getPlayerExact(args[2]);
-                if (target == null) { sender.sendMessage(PREFIX + ChatColor.RED + "Spieler ist nicht online."); return true; }
-                targets.put(npc.name.toLowerCase(Locale.ROOT), target.getUniqueId());
-                sender.sendMessage(PREFIX + "Bewegungsziel gesetzt: " + target.getName());
+                if (target != null) {
+                    targets.put(npc.name.toLowerCase(Locale.ROOT), target.getUniqueId());
+                    npcTargets.remove(npc.name.toLowerCase(Locale.ROOT));
+                    sender.sendMessage(PREFIX + "Spielerziel gesetzt: " + target.getName());
+                    return true;
+                }
+                ManagedNpc targetNpc = npcs.get(args[2].toLowerCase(Locale.ROOT));
+                if (targetNpc == null || targetNpc == npc) { sender.sendMessage(PREFIX + ChatColor.RED + "Spieler oder anderer NPC nicht gefunden."); return true; }
+                targets.remove(npc.name.toLowerCase(Locale.ROOT));
+                npcTargets.put(npc.name.toLowerCase(Locale.ROOT), targetNpc.name.toLowerCase(Locale.ROOT));
+                sender.sendMessage(PREFIX + "NPC-Ziel gesetzt: " + targetNpc.name);
             }
             case "targetall" -> {
                 if (args.length < 2) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS targetall <Spieler|none>"); return true; }
-                if (args[1].equalsIgnoreCase("none")) { targets.clear(); sender.sendMessage(PREFIX + "Alle Bewegungsziele entfernt."); return true; }
+                if (args[1].equalsIgnoreCase("none")) { targets.clear(); npcTargets.clear(); sender.sendMessage(PREFIX + "Alle Bewegungsziele entfernt."); return true; }
                 Player target = Bukkit.getPlayerExact(args[1]);
                 if (target == null) { sender.sendMessage(PREFIX + ChatColor.RED + "Spieler ist nicht online."); return true; }
                 for (ManagedNpc npc : npcs.values()) targets.put(npc.name.toLowerCase(Locale.ROOT), target.getUniqueId());
