@@ -123,6 +123,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 if (!npcs.containsKey(key)) { sender.sendMessage(PREFIX + ChatColor.RED + "NPC nicht gefunden."); return true; }
                 if (!args[2].equalsIgnoreCase("all") && !args[2].equalsIgnoreCase("none")) { sender.sendMessage(PREFIX + "Erlaubt: all oder none."); return true; }
                 attackableOverrides.put(key, args[2].equalsIgnoreCase("all"));
+                saveNpcs();
                 sender.sendMessage(PREFIX + "Angreifbarkeit für " + npcs.get(key).name + ": " + args[2]);
             }
             case "attackableall" -> {
@@ -130,6 +131,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                     sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS attackableall <all|none>"); return true;
                 }
                 attackableAll = args[1].equalsIgnoreCase("all");
+                saveNpcs();
                 sender.sendMessage(PREFIX + "Standard-Angreifbarkeit: " + args[1] + ". Einzelne NPC-Einstellungen bleiben bestehen.");
             }
             case "reload" -> {
