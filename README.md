@@ -1,50 +1,56 @@
 # Endzr-NPCS
 
-Advanced Minecraft NPC plugin for **Paper 1.21.11**.
+Advanced player-style NPC plugin for **Paper 1.21.11**.
 
 ## Requirements
 
 - Paper 1.21.11
 - Java 21
 - Maven 3.9+
+- **Citizens 2.0.35 or compatible** installed on the server (required for real player NPC entities, skins and navigation)
 
 ## Build
 
 ```bash
-mvn clean package
+mvn clean verify
 ```
 
-The plugin JAR will be generated at `target/Endzr-NPCS.jar`.
+The plugin JAR is generated at `target/Endzr-NPCS.jar`. GitHub Actions builds it automatically on pushes to `main`; download the `Endzr-NPCS` artifact from the Actions run.
 
-## Planned features
+## Implemented
 
-- Create named NPCs and batches of randomly named/skinned NPCs.
-- Remove one NPC or all NPCs managed by this plugin.
-- Player-like NPC appearance, player skins, and tab-list visibility.
-- Autonomous navigation, sprinting, jumping, obstacle avoidance, and hazard avoidance.
-- Combat AI with player/NPC targets, shield use, shield-breaking behavior, and cobweb tactics.
-- Every player can attack NPCs by default; individual NPCs can optionally be protected.
-- Copy the command sender's inventory as a kit and give it to all NPCs.
-- Persist NPC data and settings across server restarts.
-- Admin permissions, command tab completion, configuration, and reload support.
+- Real player-type NPCs through Citizens, with skin lookup by player name
+- Named NPC creation and batches of randomly named/skinned NPCs
+- Removal of one managed NPC or all managed NPCs without touching unrelated entities
+- Persistent list of NPCs managed by this plugin and per-NPC attack protection
+- Explicit targets: online players or other managed NPCs; clear targets with `none`
+- Global target assignment to all managed NPCs
+- NPC navigation with water avoidance, faster-than-walk movement settings and idle roaming
+- Basic hazard checks for roaming destinations (lava, fire and magma)
+- Default player damage permission, with per-NPC and global protection controls
+- Copy a player's inventory, armor and offhand to all spawned NPCs
+- Command permissions, tab completion and configuration reload
 
-Teams and group mechanics are intentionally excluded.
-
-## Commands (planned)
+## Commands
 
 | Command | Description |
 |---|---|
-| `/EndzrNPCS create <Name>` | Create an NPC |
-| `/EndzrNPCS create random <Amount>` | Create randomly named/skinned NPCs |
-| `/EndzrNPCS remove <Name>` | Remove one NPC |
-| `/EndzrNPCS remove all` | Remove all plugin-managed NPCs |
-| `/EndzrNPCS target <NPC> <Player>` | Set an NPC's target |
-| `/EndzrNPCS target <NPC> none` | Clear an NPC's target |
-| `/EndzrNPCS targetall <Player>` | Set the target for all NPCs |
-| `/EndzrNPCS attackable <NPC> all` | Allow all players to attack an NPC |
-| `/EndzrNPCS attackable <NPC> none` | Prevent players from damaging an NPC |
-| `/EndzrNPCS attackableall all` | Make all NPCs attackable |
-| `/EndzrNPCS Kit giveall` | Give all NPCs a copy of the sender's inventory |
-| `/EndzrNPCS reload` | Reload plugin configuration |
+| `/EndzrNPCS create <Name>` | Create a named NPC using a matching skin name |
+| `/EndzrNPCS create random <Amount>` | Create 1–25 randomly named/skinned NPCs |
+| `/EndzrNPCS remove <Name>` | Remove one managed NPC |
+| `/EndzrNPCS remove all` | Remove all NPCs managed by this plugin |
+| `/EndzrNPCS target <NPC> <Player-or-NPC>` | Set a target |
+| `/EndzrNPCS target <NPC> none` | Clear one NPC's target |
+| `/EndzrNPCS targetall <Player>` | Set the target for all managed NPCs |
+| `/EndzrNPCS targetall none` | Clear all explicit targets |
+| `/EndzrNPCS attackable <NPC> all` | Allow players to damage an NPC |
+| `/EndzrNPCS attackable <NPC> none` | Protect an NPC from damage |
+| `/EndzrNPCS attackableall <all-or-none>` | Set damage permission for every managed NPC |
+| `/EndzrNPCS Kit giveall` | Copy the sender's inventory, armor and offhand to all spawned NPCs |
+| `/EndzrNPCS reload` | Reload configuration |
 
-Commands and features are the project specification; implementation is in progress.
+## Current limitations
+
+This is a working first implementation, not a claim that every advanced behavior is finished. Advanced combat tactics, deliberate shield behavior, cobweb placement, and more sophisticated combat decision-making still need implementation and live-server testing. Citizens is a required server plugin; Endzr-NPCS does not bundle Citizens.
+
+Teams and group mechanics are intentionally excluded.
