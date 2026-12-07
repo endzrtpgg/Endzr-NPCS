@@ -198,14 +198,10 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         npc.packetNpc.setLeggings(toPacketItem(inventory.getLeggings()));
         npc.packetNpc.setBoots(toPacketItem(inventory.getBoots()));
         npc.packetNpc.updateEquipment();
-        String path = "npcs." + npc.name.toLowerCase(Locale.ROOT) + ".kit.";
-        getConfig().set(path + "main", inventory.getItemInMainHand());
-        getConfig().set(path + "off", inventory.getItemInOffHand());
-        getConfig().set(path + "helmet", inventory.getHelmet());
-        getConfig().set(path + "chestplate", inventory.getChestplate());
-        getConfig().set(path + "leggings", inventory.getLeggings());
-        getConfig().set(path + "boots", inventory.getBoots());
+        npc.kit = new org.bukkit.inventory.ItemStack[] {cloneItem(inventory.getItemInMainHand()), cloneItem(inventory.getItemInOffHand()), cloneItem(inventory.getHelmet()), cloneItem(inventory.getChestplate()), cloneItem(inventory.getLeggings()), cloneItem(inventory.getBoots())};
     }
+
+    private org.bukkit.inventory.ItemStack cloneItem(org.bukkit.inventory.ItemStack item) { return item == null ? null : item.clone(); }
 
     private com.github.retrooper.packetevents.protocol.item.ItemStack toPacketItem(org.bukkit.inventory.ItemStack item) {
         if (item == null || item.getType().isAir()) return com.github.retrooper.packetevents.protocol.item.ItemStack.EMPTY;
@@ -213,12 +209,13 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
     }
 
     private void loadKit(ManagedNpc npc, String path) {
-        npc.packetNpc.setMainHand(toPacketItem(getConfig().getItemStack(path + "kit.main")));
-        npc.packetNpc.setOffHand(toPacketItem(getConfig().getItemStack(path + "kit.off")));
-        npc.packetNpc.setHelmet(toPacketItem(getConfig().getItemStack(path + "kit.helmet")));
-        npc.packetNpc.setChestplate(toPacketItem(getConfig().getItemStack(path + "kit.chestplate")));
-        npc.packetNpc.setLeggings(toPacketItem(getConfig().getItemStack(path + "kit.leggings")));
-        npc.packetNpc.setBoots(toPacketItem(getConfig().getItemStack(path + "kit.boots")));
+        npc.kit = new org.bukkit.inventory.ItemStack[] {getConfig().getItemStack(path + "kit.main"), getConfig().getItemStack(path + "kit.off"), getConfig().getItemStack(path + "kit.helmet"), getConfig().getItemStack(path + "kit.chestplate"), getConfig().getItemStack(path + "kit.leggings"), getConfig().getItemStack(path + "kit.boots")};
+        npc.packetNpc.setMainHand(toPacketItem(npc.kit[0]));
+        npc.packetNpc.setOffHand(toPacketItem(npc.kit[1]));
+        npc.packetNpc.setHelmet(toPacketItem(npc.kit[2]));
+        npc.packetNpc.setChestplate(toPacketItem(npc.kit[3]));
+        npc.packetNpc.setLeggings(toPacketItem(npc.kit[4]));
+        npc.packetNpc.setBoots(toPacketItem(npc.kit[5]));
     }
 
     private void createNpc(Player creator, String name) {
@@ -241,6 +238,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         Object channel = PacketEvents.getAPI().getPlayerManager().getChannel(viewer);
         npc.packetNpc.setLocation(packetLocation(npc.location));
         npc.packetNpc.spawn(channel);
+        npc.packetNpc.updateEquipment();
     }
 
     private void despawnFor(Player viewer) {
@@ -413,6 +411,8 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
             getConfig().set(path + "z", npc.location.getZ()); getConfig().set(path + "yaw", npc.location.getYaw());
             getConfig().set(path + "pitch", npc.location.getPitch());
             getConfig().set(path + "health", npc.health);
+            String[] slots = {"main", "off", "helmet", "chestplate", "leggings", "boots"};
+            for (int i = 0; i < slots.length; i++) getConfig().set(path + "kit." + slots[i], npc.kit[i]);
         }
         saveConfig();
     }
@@ -444,6 +444,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         private org.bukkit.Location destination;
         private long lastAttack;
         private double health = 20.0;
+        private org.bukkit.inventory.ItemStack[] kit = new org.bukkit.inventory.ItemStack[6];
         private ManagedNpc(String name, org.bukkit.Location location, NPC packetNpc) {
             this.name = name; this.location = location; this.packetNpc = packetNpc;
         }
