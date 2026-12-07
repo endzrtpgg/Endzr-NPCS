@@ -1,264 +1,298 @@
 package de.endzrtpgg.endzrnpcs;
 
-import net.citizensnpcs.api.CitizensAPI;
-import net.citizensnpcs.api.ai.NavigatorParameters;
-import net.citizensnpcs.api.npc.NPC;
-import net.citizensnpcs.api.npc.NPCRegistry;
-import net.citizensnpcs.trait.SkinTrait;
+import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.protocol.npc.NPC;
+import com.github.retrooper.packetevents.protocol.player.UserProfile;
+import com.github.retrooper.packetevents.protocol.world.Location as PacketLocation;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoRemove;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.command.*;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.EntityType;
+import org.bukkit.block.Block;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
-import org.bukkit.event.entity.EntityDamageByEntityEvent;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
 
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
-public final class EndzrNPCS extends JavaPlugin implements Listener, TabCompleter {
+public final class EndzrNPCS extends JavaPlugin implements Listener {
     private static final String PREFIX = ChatColor.GOLD + "[Endzr-NPCS] " + ChatColor.RESET;
-    private static final String[] SKINS = {"Notch", "jeb_", "Technoblade", "Dream", "Steve", "Alex", "MHF_Steve", "MHF_Alex"};
-    private final Map<Integer, Boolean> attackable = new HashMap<>();
-    private final Map<Integer, UUID> targets = new HashMap<>();
-    private final Set<Integer> managed = new LinkedHashSet<>();
-    private NPCRegistry registry;
+    private final Map<String, ManagedNpc> npcs = new LinkedHashMap<>();
+    private final Map<String, UUID> targets = new HashMap<>();
 
     @Override public void onEnable() {
         saveDefaultConfig();
-        registry = CitizensAPI.getNPCRegistry();
-        loadManaged();
+        loadNpcs();
         Objects.requireNonNull(getCommand("endzrnpcs")).setExecutor(this::command);
-        Objects.requireNonNull(getCommand("endzrnpcs")).setTabCompleter(this);
         Bukkit.getPluginManager().registerEvents(this, this);
-        Bukkit.getScheduler().runTaskTimer(this, this::tickCombat, 20L, 20L);
-        getLogger().info("Endzr-NPCS enabled with Citizens player-NPC support.");
+        for (Player player : Bukkit.getOnlinePlayers()) spawnFor(player);
+        Bukkit.getScheduler().runTaskTimer(this, this::tickAi, 5L, 5L);
+        getLogger().info("Endzr-NPCS enabled. PacketEvents is providing player-NPC packets.");
     }
 
-    @Override public void onDisable() { saveManaged(); }
-
-    private void loadManaged() {
-        for (String id : getConfig().getStringList("managed-npcs")) {
-            try {
-                int numericId = Integer.parseInt(id);
-                NPC npc = registry.getById(numericId);
-                if (npc != null) managed.add(numericId);
-            } catch (NumberFormatException ignored) { }
-        }
-        for (String id : getConfig().getStringList("protected-npcs")) {
-            try { attackable.put(Integer.parseInt(id), false); } catch (NumberFormatException ignored) { }
-        }
+    @Override public void onDisable() {
+        for (Player player : Bukkit.getOnlinePlayers()) despawnFor(player);
+        saveNpcs();
     }
 
-    private void saveManaged() {
-        getConfig().set("managed-npcs", managed.stream().map(String::valueOf).toList());
-        getConfig().set("protected-npcs", attackable.entrySet().stream().filter(e -> !e.getValue()).map(e -> String.valueOf(e.getKey())).toList());
-        saveConfig();
+    @EventHandler public void onJoin(PlayerJoinEvent event) {
+        Bukkit.getScheduler().runTask(this, () -> spawnFor(event.getPlayer()));
+    }
+
+    @EventHandler public void onQuit(PlayerQuitEvent event) {
+        despawnFor(event.getPlayer());
+    }
+
+    @EventHandler public void onWorldChange(PlayerChangedWorldEvent event) {
+        despawnFor(event.getPlayer());
+        spawnFor(event.getPlayer());
     }
 
     private boolean command(CommandSender sender, Command command, String label, String[] args) {
-        if (!sender.hasPermission("endzrnpcs.admin")) { sender.sendMessage(PREFIX + ChatColor.RED + "Keine Berechtigung."); return true; }
+        if (!sender.hasPermission("endzrnpcs.admin")) {
+            sender.sendMessage(PREFIX + ChatColor.RED + "Keine Berechtigung.");
+            return true;
+        }
         if (args.length == 0) { help(sender); return true; }
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "create" -> {
-                if (!(sender instanceof Player player)) { sender.sendMessage(PREFIX + "Nur Spieler können NPCs hier erstellen."); return true; }
+                if (!(sender instanceof Player player)) { sender.sendMessage(PREFIX + "Nur Spieler können NPCs erstellen."); return true; }
                 if (args.length >= 3 && args[1].equalsIgnoreCase("random")) {
                     int amount;
-                    try { amount = Integer.parseInt(args[2]); } catch (NumberFormatException ex) { sender.sendMessage(PREFIX + ChatColor.RED + "Anzahl muss eine Zahl sein."); return true; }
-                    if (amount < 1 || amount > 25) { sender.sendMessage(PREFIX + ChatColor.RED + "Erlaubt sind 1 bis 25 NPCs pro Aufruf."); return true; }
-                    for (int i = 0; i < amount; i++) createNpc(player.getLocation(), randomName(), randomSkin());
+                    try { amount = Integer.parseInt(args[2]); } catch (NumberFormatException ex) { sender.sendMessage(PREFIX + ChatColor.RED + "Ungültige Anzahl."); return true; }
+                    if (amount < 1 || amount > 25) { sender.sendMessage(PREFIX + "Erlaubt sind 1 bis 25 NPCs."); return true; }
+                    for (int i = 0; i < amount; i++) createNpc(player, randomName());
                     sender.sendMessage(PREFIX + ChatColor.GREEN + amount + " NPC(s) erstellt.");
                 } else if (args.length >= 2) {
-                    if (findNpc(args[1]) != null) { sender.sendMessage(PREFIX + ChatColor.RED + "Ein NPC mit diesem Namen existiert bereits."); return true; }
-                    NPC npc = createNpc(player.getLocation(), args[1], args[1]);
-                    sender.sendMessage(PREFIX + ChatColor.GREEN + "NPC " + npc.getName() + " erstellt (ID " + npc.getId() + ").");
+                    if (!validName(args[1])) { sender.sendMessage(PREFIX + ChatColor.RED + "Name: 1–16 Zeichen, nur Buchstaben, Zahlen und _."); return true; }
+                    if (npcs.containsKey(args[1].toLowerCase(Locale.ROOT))) { sender.sendMessage(PREFIX + ChatColor.RED + "Name existiert bereits."); return true; }
+                    createNpc(player, args[1]);
+                    sender.sendMessage(PREFIX + ChatColor.GREEN + "NPC " + args[1] + " erstellt.");
                 } else sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS create <Name> oder create random <Anzahl>");
             }
             case "remove" -> {
                 if (args.length < 2) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS remove <Name|all>"); return true; }
                 if (args[1].equalsIgnoreCase("all")) {
-                    int count = 0;
-                    for (int id : new ArrayList<>(managed)) { NPC npc = registry.getById(id); if (npc != null) { npc.destroy(); count++; } }
-                    managed.clear(); attackable.clear(); targets.clear(); saveManaged();
-                    sender.sendMessage(PREFIX + ChatColor.GREEN + count + " verwaltete NPC(s) entfernt. Andere Entities bleiben unberührt.");
+                    int count = npcs.size();
+                    for (ManagedNpc npc : npcs.values()) despawnEverywhere(npc);
+                    npcs.clear(); targets.clear(); saveNpcs();
+                    sender.sendMessage(PREFIX + ChatColor.GREEN + count + " NPC(s) entfernt.");
                 } else {
-                    NPC npc = findNpc(args[1]);
+                    ManagedNpc npc = npcs.remove(args[1].toLowerCase(Locale.ROOT));
                     if (npc == null) sender.sendMessage(PREFIX + ChatColor.RED + "NPC nicht gefunden.");
-                    else { int id = npc.getId(); npc.destroy(); managed.remove(id); attackable.remove(id); targets.remove(id); saveManaged(); sender.sendMessage(PREFIX + ChatColor.GREEN + "NPC entfernt."); }
+                    else { despawnEverywhere(npc); targets.remove(npc.name.toLowerCase(Locale.ROOT)); saveNpcs(); sender.sendMessage(PREFIX + "NPC entfernt."); }
                 }
             }
             case "target" -> {
-                if (args.length < 3) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS target <NPC> <Spieler|NPC|none>"); return true; }
-                NPC npc = findNpc(args[1]);
+                if (args.length < 3) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS target <NPC> <Spieler|none>"); return true; }
+                ManagedNpc npc = npcs.get(args[1].toLowerCase(Locale.ROOT));
                 if (npc == null) { sender.sendMessage(PREFIX + ChatColor.RED + "NPC nicht gefunden."); return true; }
-                if (args[2].equalsIgnoreCase("none")) { targets.remove(npc.getId()); npc.getNavigator().cancelNavigation(); sender.sendMessage(PREFIX + "Ziel entfernt."); return true; }
-                Entity target = resolveTarget(args[2]);
-                if (target == null) { sender.sendMessage(PREFIX + ChatColor.RED + "Spieler/NPC nicht gefunden."); return true; }
-                targets.put(npc.getId(), target.getUniqueId()); navigate(npc, target); sender.sendMessage(PREFIX + "Ziel gesetzt: " + args[2]);
+                if (args[2].equalsIgnoreCase("none")) { targets.remove(npc.name.toLowerCase(Locale.ROOT)); sender.sendMessage(PREFIX + "Ziel entfernt; NPC streift wieder umher."); return true; }
+                Player target = Bukkit.getPlayerExact(args[2]);
+                if (target == null) { sender.sendMessage(PREFIX + ChatColor.RED + "Spieler ist nicht online."); return true; }
+                targets.put(npc.name.toLowerCase(Locale.ROOT), target.getUniqueId());
+                sender.sendMessage(PREFIX + "Bewegungsziel gesetzt: " + target.getName());
             }
             case "targetall" -> {
                 if (args.length < 2) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS targetall <Spieler|none>"); return true; }
-                if (args[1].equalsIgnoreCase("none")) { for (int id : managed) { targets.remove(id); NPC n=registry.getById(id); if(n!=null)n.getNavigator().cancelNavigation(); } sender.sendMessage(PREFIX + "Alle Ziele entfernt."); return true; }
+                if (args[1].equalsIgnoreCase("none")) { targets.clear(); sender.sendMessage(PREFIX + "Alle Bewegungsziele entfernt."); return true; }
                 Player target = Bukkit.getPlayerExact(args[1]);
                 if (target == null) { sender.sendMessage(PREFIX + ChatColor.RED + "Spieler ist nicht online."); return true; }
-                for (int id : managed) { NPC n=registry.getById(id); if(n!=null){targets.put(id,target.getUniqueId());navigate(n,target);} }
-                sender.sendMessage(PREFIX + "Alle NPCs verfolgen " + target.getName() + ".");
+                for (ManagedNpc npc : npcs.values()) targets.put(npc.name.toLowerCase(Locale.ROOT), target.getUniqueId());
+                sender.sendMessage(PREFIX + "Alle NPCs bewegen sich auf " + target.getName() + " zu.");
             }
-            case "attackable" -> {
-                if (args.length < 3) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS attackable <NPC> <all|none>"); return true; }
-                NPC npc = findNpc(args[1]);
-                if (npc == null) { sender.sendMessage(PREFIX + ChatColor.RED + "NPC nicht gefunden."); return true; }
-                boolean allowed = args[2].equalsIgnoreCase("all");
-                if (!allowed && !args[2].equalsIgnoreCase("none")) { sender.sendMessage(PREFIX + "Erlaubt: all oder none."); return true; }
-                attackable.put(npc.getId(), allowed); saveManaged();
-                sender.sendMessage(PREFIX + (allowed ? ChatColor.GREEN + "NPC ist angreifbar." : ChatColor.YELLOW + "NPC ist geschützt."));
+            case "reload" -> {
+                saveNpcs();
+                sender.sendMessage(PREFIX + ChatColor.GREEN + "NPC-Daten gespeichert. Die laufenden NPCs bleiben erhalten.");
             }
-            case "attackableall" -> {
-                if (args.length < 2 || !(args[1].equalsIgnoreCase("all") || args[1].equalsIgnoreCase("none"))) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS attackableall <all|none>"); return true; }
-                boolean allowed = args[1].equalsIgnoreCase("all");
-                for (int id : managed) attackable.put(id, allowed);
-                saveManaged(); sender.sendMessage(PREFIX + "Angriffsregel für alle NPCs aktualisiert.");
-            }
-            case "kit" -> {
-                if (args.length < 2 || !args[1].equalsIgnoreCase("giveall")) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS Kit giveall"); return true; }
-                if (!(sender instanceof Player player)) { sender.sendMessage(PREFIX + "Nur Spieler können ihr Inventar kopieren."); return true; }
-                int count = 0;
-                for (int id : managed) { NPC npc=registry.getById(id); if(npc!=null && npc.isSpawned() && npc.getEntity() instanceof Player fake) { copyInventory(player.getInventory(), fake.getInventory()); count++; } }
-                sender.sendMessage(PREFIX + ChatColor.GREEN + "Inventar an " + count + " NPC(s) kopiert.");
-            }
-            case "reload" -> { reloadConfig(); loadManaged(); sender.sendMessage(PREFIX + ChatColor.GREEN + "Konfiguration neu geladen."); }
             default -> help(sender);
         }
         return true;
     }
 
-    private NPC createNpc(Location location, String name, String skin) {
-        NPC npc = registry.createNPC(EntityType.PLAYER, name);
-        npc.getOrAddTrait(SkinTrait.class).setSkinName(skin, true);
-        npc.spawn(location);
-        NavigatorParameters params = npc.getNavigator().getDefaultParameters();
-        params.baseSpeed(1.15f).avoidWater(true).range(48).attackRange(2.6).attackDelayTicks(20);
-        managed.add(npc.getId()); attackable.putIfAbsent(npc.getId(), true); saveManaged();
-        return npc;
+    private void createNpc(Player creator, String name) {
+        int entityId;
+        do { entityId = ThreadLocalRandom.current().nextInt(1_000_000, Integer.MAX_VALUE); }
+        while (npcs.values().stream().anyMatch(n -> n.packetNpc.getId() == entityId));
+        UUID uuid = UUID.randomUUID();
+        NPC packetNpc = new NPC(new UserProfile(uuid, name), entityId);
+        ManagedNpc managed = new ManagedNpc(name, creator.getLocation().clone(), packetNpc);
+        npcs.put(name.toLowerCase(Locale.ROOT), managed);
+        for (Player viewer : Bukkit.getOnlinePlayers()) if (viewer.getWorld().equals(creator.getWorld())) spawnFor(viewer, managed);
+        saveNpcs();
     }
 
-    private void navigate(NPC npc, Entity target) {
-        if (npc.isSpawned() && target.isValid() && !target.isDead()) {
-            npc.getNavigator().getDefaultParameters().avoidWater(true).baseSpeed(1.15f).attackRange(2.6).attackDelayTicks(20);
-            npc.getNavigator().setTarget(target, true);
+    private void spawnFor(Player viewer) {
+        for (ManagedNpc npc : npcs.values()) spawnFor(viewer, npc);
+    }
+
+    private void spawnFor(Player viewer, ManagedNpc npc) {
+        if (!viewer.getWorld().equals(npc.location.getWorld())) return;
+        Object channel = PacketEvents.getAPI().getPlayerManager().getChannel(viewer);
+        npc.packetNpc.setLocation(packetLocation(npc.location));
+        npc.packetNpc.spawn(channel);
+    }
+
+    private void despawnFor(Player viewer) {
+        Object channel = PacketEvents.getAPI().getPlayerManager().getChannel(viewer);
+        for (ManagedNpc npc : npcs.values()) {
+            if (npc.packetNpc.hasSpawned(channel)) {
+                npc.packetNpc.despawn(channel);
+                PacketEvents.getAPI().getProtocolManager().sendPacket(channel,
+                        new WrapperPlayServerPlayerInfoRemove(npc.packetNpc.getProfile().getUUID()));
+            }
         }
     }
 
-    private void tickCombat() {
-        for (int id : new ArrayList<>(managed)) {
-            NPC npc = registry.getById(id);
-            if (npc == null || !npc.isSpawned()) continue;
-            UUID targetId = targets.get(id);
-            Entity target = targetId == null ? null : Bukkit.getEntity(targetId);
-            if (target != null && target.isValid() && !target.isDead()) {
-                if (!npc.getNavigator().isNavigating()) navigate(npc, target);
-                continue;
+    private void despawnEverywhere(ManagedNpc npc) {
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            Object channel = PacketEvents.getAPI().getPlayerManager().getChannel(viewer);
+            if (npc.packetNpc.hasSpawned(channel)) {
+                npc.packetNpc.despawn(channel);
+                PacketEvents.getAPI().getProtocolManager().sendPacket(channel,
+                        new WrapperPlayServerPlayerInfoRemove(npc.packetNpc.getProfile().getUUID()));
             }
-            if (targetId != null) targets.remove(id);
-            Entity nearest = null; double best = 18 * 18;
-            for (Player player : npc.getEntity().getWorld().getPlayers()) {
-                double distance = player.getLocation().distanceSquared(npc.getEntity().getLocation());
-                if (distance < best) { best = distance; nearest = player; }
-            }
-            if (nearest != null) navigate(npc, nearest);
-            else if (!npc.getNavigator().isNavigating()) wander(npc);
         }
     }
 
-    private void wander(NPC npc) {
-        if (!npc.isSpawned() || npc.getEntity() == null) return;
-        Location origin = npc.getEntity().getLocation();
+    private void tickAi() {
+        for (ManagedNpc npc : npcs.values()) {
+            UUID targetId = targets.get(npc.name.toLowerCase(Locale.ROOT));
+            Player target = targetId == null ? null : Bukkit.getPlayer(targetId);
+            if (target != null && target.getWorld().equals(npc.location.getWorld())) {
+                if (npc.location.distanceSquared(target.getLocation()) > 2.25) moveToward(npc, target.getLocation());
+            } else {
+                if (targetId != null) targets.remove(npc.name.toLowerCase(Locale.ROOT));
+                if (npc.destination == null || npc.location.distanceSquared(npc.destination) < 1.5) npc.destination = randomDestination(npc.location);
+                if (npc.destination != null) moveToward(npc, npc.destination);
+            }
+            for (Player viewer : Bukkit.getOnlinePlayers()) {
+                Object channel = PacketEvents.getAPI().getPlayerManager().getChannel(viewer);
+                if (viewer.getWorld().equals(npc.location.getWorld()) && npc.packetNpc.hasSpawned(channel)) {
+                    npc.packetNpc.updateLocation(packetLocation(npc.location));
+                }
+            }
+        }
+    }
+
+    private void moveToward(ManagedNpc npc, org.bukkit.Location destination) {
+        Vector direction = destination.toVector().subtract(npc.location.toVector());
+        direction.setY(0);
+        if (direction.lengthSquared() < 0.0001) return;
+        direction.normalize().multiply(0.16);
+        org.bukkit.Location next = npc.location.clone().add(direction);
+        Block floor = next.clone().subtract(0, 1, 0).getBlock();
+        Block feet = next.getBlock();
+        Block head = next.clone().add(0, 1, 0).getBlock();
+        if ((!feet.isPassable() || !head.isPassable()) && floor.getType().isSolid()) {
+            next.add(0, 1, 0); // simple step-up over a one-block obstacle
+            feet = next.getBlock(); head = next.clone().add(0, 1, 0).getBlock();
+        }
+        if (safeGround(floor) && feet.isPassable() && head.isPassable()) {
+            npc.location.setX(next.getX()); npc.location.setY(next.getY()); npc.location.setZ(next.getZ());
+            npc.location.setYaw((float) Math.toDegrees(Math.atan2(-direction.getX(), direction.getZ())));
+        } else if (npc.destination != null && npc.location.distanceSquared(npc.destination) < 9) {
+            npc.destination = randomDestination(npc.location);
+        }
+    }
+
+    private org.bukkit.Location randomDestination(org.bukkit.Location origin) {
         World world = origin.getWorld();
-        if (world == null) return;
-        for (int attempt = 0; attempt < 8; attempt++) {
-            int x = origin.getBlockX() + ThreadLocalRandom.current().nextInt(-9, 10);
-            int z = origin.getBlockZ() + ThreadLocalRandom.current().nextInt(-9, 10);
+        if (world == null) return null;
+        for (int i = 0; i < 12; i++) {
+            int x = origin.getBlockX() + ThreadLocalRandom.current().nextInt(-8, 9);
+            int z = origin.getBlockZ() + ThreadLocalRandom.current().nextInt(-8, 9);
             int y = world.getHighestBlockYAt(x, z);
-            Material floor = world.getBlockAt(x, y, z).getType();
-            var feetBlock = world.getBlockAt(x, y + 1, z);
-            var headBlock = world.getBlockAt(x, y + 2, z);
-            if (!floor.isSolid() || isHazard(floor) || !feetBlock.isPassable()
-                    || !headBlock.isPassable()) continue;
-            npc.getNavigator().setTarget(new Location(world, x + 0.5, y + 1, z + 0.5, origin.getYaw(), origin.getPitch()));
-            return;
+            Block floor = world.getBlockAt(x, y, z);
+            if (safeGround(floor) && world.getBlockAt(x, y + 1, z).isPassable()
+                    && world.getBlockAt(x, y + 2, z).isPassable()) return new org.bukkit.Location(world, x + .5, y + 1, z + .5);
         }
-    }
-
-    private boolean isHazard(Material material) {
-        return material == Material.LAVA || material == Material.MAGMA_BLOCK
-                || material == Material.FIRE || material == Material.SOUL_FIRE
-                || material == Material.CAMPFIRE || material == Material.SOUL_CAMPFIRE;
-    }
-
-    @EventHandler public void onNpcDamage(EntityDamageByEntityEvent event) {
-        NPC victim = registry.getNPC(event.getEntity());
-        if (victim == null || !managed.contains(victim.getId())) return;
-        if (!attackable.getOrDefault(victim.getId(), true)) { event.setCancelled(true); return; }
-        Entity attacker = event.getDamager();
-        NPC attackerNpc = registry.getNPC(attacker);
-        if (attackerNpc != null && managed.contains(attackerNpc.getId())) return;
-        if (attacker instanceof Player) { /* Players may attack NPCs by default. */ }
-    }
-
-    private Entity resolveTarget(String name) {
-        Player player = Bukkit.getPlayerExact(name);
-        if (player != null) return player;
-        NPC npc = findNpc(name);
-        return npc != null && npc.isSpawned() ? npc.getEntity() : null;
-    }
-
-    private NPC findNpc(String name) {
-        for (int id : managed) { NPC npc=registry.getById(id); if(npc!=null && npc.getName().equalsIgnoreCase(name)) return npc; }
         return null;
     }
 
+    private boolean safeGround(Block block) {
+        Material type = block.getType();
+        return type.isSolid() && type != Material.LAVA && type != Material.MAGMA_BLOCK
+                && type != Material.FIRE && type != Material.SOUL_FIRE
+                && type != Material.CAMPFIRE && type != Material.SOUL_CAMPFIRE;
+    }
+
+    private PacketLocation packetLocation(org.bukkit.Location loc) {
+        return new PacketLocation(loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
+    }
+
+    private void loadNpcs() {
+        if (!getConfig().isConfigurationSection("npcs")) return;
+        for (String key : Objects.requireNonNull(getConfig().getConfigurationSection("npcs")).getKeys(false)) {
+            String path = "npcs." + key + ".";
+            World world = Bukkit.getWorld(getConfig().getString(path + "world", ""));
+            if (world == null) continue;
+            try {
+                String name = getConfig().getString(path + "name", key);
+                UUID uuid = UUID.fromString(getConfig().getString(path + "uuid"));
+                int entityId = getConfig().getInt(path + "entity-id");
+                org.bukkit.Location location = new org.bukkit.Location(world,
+                        getConfig().getDouble(path + "x"), getConfig().getDouble(path + "y"),
+                        getConfig().getDouble(path + "z"), (float) getConfig().getDouble(path + "yaw"),
+                        (float) getConfig().getDouble(path + "pitch"));
+                NPC packetNpc = new NPC(new UserProfile(uuid, name), entityId);
+                npcs.put(key.toLowerCase(Locale.ROOT), new ManagedNpc(name, location, packetNpc));
+            } catch (RuntimeException ex) {
+                getLogger().warning("NPC-Daten konnten nicht geladen werden: " + key);
+            }
+        }
+    }
+
+    private void saveNpcs() {
+        getConfig().set("npcs", null);
+        for (Map.Entry<String, ManagedNpc> entry : npcs.entrySet()) {
+            ManagedNpc npc = entry.getValue();
+            String path = "npcs." + entry.getKey() + ".";
+            getConfig().set(path + "name", npc.name);
+            getConfig().set(path + "uuid", npc.packetNpc.getProfile().getUUID().toString());
+            getConfig().set(path + "entity-id", npc.packetNpc.getId());
+            getConfig().set(path + "world", npc.location.getWorld().getName());
+            getConfig().set(path + "x", npc.location.getX()); getConfig().set(path + "y", npc.location.getY());
+            getConfig().set(path + "z", npc.location.getZ()); getConfig().set(path + "yaw", npc.location.getYaw());
+            getConfig().set(path + "pitch", npc.location.getPitch());
+        }
+        saveConfig();
+    }
+
+    private boolean validName(String name) { return name.matches("[A-Za-z0-9_]{1,16}"); }
+
     private String randomName() {
-        String[] first={"Ender","Pixel","Block","Craft","Shadow","Frost","Nova","Lunar","Echo","Storm"};
-        String[] second={"Fox","Knight","Miner","Rider","Wolf","Byte","Ninja","Builder","Spark","Ghost"};
+        String[] a = {"Ender","Pixel","Block","Craft","Shadow","Frost","Nova","Lunar","Echo","Storm"};
+        String[] b = {"Fox","Knight","Miner","Rider","Wolf","Byte","Ninja","Builder","Spark","Ghost"};
         String candidate;
-        do { candidate=first[ThreadLocalRandom.current().nextInt(first.length)]+second[ThreadLocalRandom.current().nextInt(second.length)]+ThreadLocalRandom.current().nextInt(10,99); }
-        while(findNpc(candidate)!=null);
+        do { candidate = a[ThreadLocalRandom.current().nextInt(a.length)] + b[ThreadLocalRandom.current().nextInt(b.length)] + ThreadLocalRandom.current().nextInt(10, 99); }
+        while (npcs.containsKey(candidate.toLowerCase(Locale.ROOT)));
         return candidate;
     }
-    private String randomSkin() { return SKINS[ThreadLocalRandom.current().nextInt(SKINS.length)]; }
-    private void copyInventory(PlayerInventory from, PlayerInventory to) {
-        to.clear(); to.setContents(cloneItems(from.getStorageContents()));
-        to.setArmorContents(cloneItems(from.getArmorContents()));
-        to.setItemInOffHand(from.getItemInOffHand() == null ? null : from.getItemInOffHand().clone());
-    }
-    private ItemStack[] cloneItems(ItemStack[] items) { ItemStack[] copy=new ItemStack[items.length]; for(int i=0;i<items.length;i++) copy[i]=items[i]==null?null:items[i].clone(); return copy; }
 
     private void help(CommandSender sender) {
         sender.sendMessage(PREFIX + ChatColor.YELLOW + "Befehle:");
         sender.sendMessage("/EndzrNPCS create <Name> | create random <Anzahl>");
         sender.sendMessage("/EndzrNPCS remove <Name|all> | reload");
-        sender.sendMessage("/EndzrNPCS target <NPC> <Spieler|NPC|none> | targetall <Spieler|none>");
-        sender.sendMessage("/EndzrNPCS attackable <NPC> <all|none> | attackableall <all|none>");
-        sender.sendMessage("/EndzrNPCS Kit giveall");
+        sender.sendMessage("/EndzrNPCS target <NPC> <Spieler|none> | targetall <Spieler|none>");
     }
 
-    @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (args.length == 1) return filter(List.of("create","remove","target","targetall","attackable","attackableall","kit","reload"), args[0]);
-        if (args.length == 2 && args[0].equalsIgnoreCase("create")) return filter(List.of("random"), args[1]);
-        if (args.length == 2 && List.of("remove","target","attackable").contains(args[0].toLowerCase(Locale.ROOT))) return filter(managed.stream().map(registry::getById).filter(Objects::nonNull).map(NPC::getName).toList(), args[1]);
-        if (args.length == 3 && args[0].equalsIgnoreCase("create") && args[1].equalsIgnoreCase("random")) return List.of("5","10","20");
-        if (args.length == 3 && args[0].equalsIgnoreCase("attackable")) return filter(List.of("all","none"), args[2]);
-        if (args.length == 3 && args[0].equalsIgnoreCase("target")) return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[2]);
-        if (args.length == 2 && args[0].equalsIgnoreCase("kit")) return List.of("giveall");
-        return List.of();
+    private static final class ManagedNpc {
+        private final String name;
+        private final org.bukkit.Location location;
+        private final NPC packetNpc;
+        private org.bukkit.Location destination;
+        private ManagedNpc(String name, org.bukkit.Location location, NPC packetNpc) {
+            this.name = name; this.location = location; this.packetNpc = packetNpc;
+        }
     }
-    private List<String> filter(List<String> values, String prefix) { return values.stream().filter(s -> s.toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT))).toList(); }
 }
