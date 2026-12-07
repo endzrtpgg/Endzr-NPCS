@@ -27,6 +27,8 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
     private static final String PREFIX = ChatColor.GOLD + "[Endzr-NPCS] " + ChatColor.RESET;
     private final Map<String, ManagedNpc> npcs = new LinkedHashMap<>();
     private final Map<String, UUID> targets = new HashMap<>();
+    private final Map<String, Boolean> attackableOverrides = new HashMap<>();
+    private boolean attackableAll = true;
 
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -109,9 +111,25 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 for (ManagedNpc npc : npcs.values()) targets.put(npc.name.toLowerCase(Locale.ROOT), target.getUniqueId());
                 sender.sendMessage(PREFIX + "Alle NPCs bewegen sich auf " + target.getName() + " zu.");
             }
+            case "attackable" -> {
+                if (args.length < 3) { sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS attackable <NPC> <all|none>"); return true; }
+                String key = args[1].toLowerCase(Locale.ROOT);
+                if (!npcs.containsKey(key)) { sender.sendMessage(PREFIX + ChatColor.RED + "NPC nicht gefunden."); return true; }
+                if (!args[2].equalsIgnoreCase("all") && !args[2].equalsIgnoreCase("none")) { sender.sendMessage(PREFIX + "Erlaubt: all oder none."); return true; }
+                attackableOverrides.put(key, args[2].equalsIgnoreCase("all"));
+                sender.sendMessage(PREFIX + "Angreifbarkeit für " + npcs.get(key).name + ": " + args[2]);
+            }
+            case "attackableall" -> {
+                if (args.length < 2 || (!args[1].equalsIgnoreCase("all") && !args[1].equalsIgnoreCase("none"))) {
+                    sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS attackableall <all|none>"); return true;
+                }
+                attackableAll = args[1].equalsIgnoreCase("all");
+                sender.sendMessage(PREFIX + "Standard-Angreifbarkeit: " + args[1] + ". Einzelne NPC-Einstellungen bleiben bestehen.");
+            }
             case "reload" -> {
-                saveNpcs();
-                sender.sendMessage(PREFIX + ChatColor.GREEN + "NPC-Daten gespeichert. Die laufenden NPCs bleiben erhalten.");
+                reloadConfig();
+                loadNpcs();
+                sender.sendMessage(PREFIX + ChatColor.GREEN + "Konfiguration neu geladen.");
             }
             default -> help(sender);
         }
@@ -164,12 +182,25 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
 
     private void tickAi() {
         for (ManagedNpc npc : npcs.values()) {
-            UUID targetId = targets.get(npc.name.toLowerCase(Locale.ROOT));
+            String npcKey = npc.name.toLowerCase(Locale.ROOT);
+            UUID targetId = targets.get(npcKey);
             Player target = targetId == null ? null : Bukkit.getPlayer(targetId);
+            if (target == null && attackableOverrides.getOrDefault(npcKey, attackableAll)) {
+                target = Bukkit.getOnlinePlayers().stream()
+                        .filter(p -> p.getWorld().equals(npc.location.getWorld()) && !p.isDead())
+                        .filter(p -> p.getLocation().distanceSquared(npc.location) <= 256)
+                        .min(Comparator.comparingDouble(p -> p.getLocation().distanceSquared(npc.location)))
+                        .orElse(null);
+            }
             if (target != null && target.getWorld().equals(npc.location.getWorld())) {
-                if (npc.location.distanceSquared(target.getLocation()) > 2.25) moveToward(npc, target.getLocation());
+                double distance = npc.location.distanceSquared(target.getLocation());
+                if (distance > 2.8 * 2.8) moveToward(npc, target.getLocation());
+                else if (System.currentTimeMillis() - npc.lastAttack >= 1000 && !target.isDead()) {
+                    target.damage(2.0);
+                    npc.lastAttack = System.currentTimeMillis();
+                }
             } else {
-                if (targetId != null) targets.remove(npc.name.toLowerCase(Locale.ROOT));
+                if (targetId != null) targets.remove(npcKey);
                 if (npc.destination == null || npc.location.distanceSquared(npc.destination) < 1.5) npc.destination = randomDestination(npc.location);
                 if (npc.destination != null) moveToward(npc, npc.destination);
             }
@@ -287,6 +318,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         sender.sendMessage("/EndzrNPCS create <Name> | create random <Anzahl>");
         sender.sendMessage("/EndzrNPCS remove <Name|all> | reload");
         sender.sendMessage("/EndzrNPCS target <NPC> <Spieler|none> | targetall <Spieler|none>");
+        sender.sendMessage("/EndzrNPCS attackable <NPC> <all|none> | attackableall <all|none>");
     }
 
     private static final class ManagedNpc {
@@ -294,6 +326,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         private final org.bukkit.Location location;
         private final NPC packetNpc;
         private org.bukkit.Location destination;
+        private long lastAttack;
         private ManagedNpc(String name, org.bukkit.Location location, NPC packetNpc) {
             this.name = name; this.location = location; this.packetNpc = packetNpc;
         }
