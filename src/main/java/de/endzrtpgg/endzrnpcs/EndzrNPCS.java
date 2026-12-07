@@ -3,7 +3,6 @@ package de.endzrtpgg.endzrnpcs;
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.protocol.npc.NPC;
 import com.github.retrooper.packetevents.protocol.player.UserProfile;
-import com.github.retrooper.packetevents.protocol.world.Location as PacketLocation;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoRemove;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -120,9 +119,8 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
     }
 
     private void createNpc(Player creator, String name) {
-        int entityId;
-        do { entityId = ThreadLocalRandom.current().nextInt(1_000_000, Integer.MAX_VALUE); }
-        while (npcs.values().stream().anyMatch(n -> n.packetNpc.getId() == entityId));
+        int entityId = ThreadLocalRandom.current().nextInt(1_000_000, Integer.MAX_VALUE);
+        while (containsEntityId(entityId)) entityId = ThreadLocalRandom.current().nextInt(1_000_000, Integer.MAX_VALUE);
         UUID uuid = UUID.randomUUID();
         NPC packetNpc = new NPC(new UserProfile(uuid, name), entityId);
         ManagedNpc managed = new ManagedNpc(name, creator.getLocation().clone(), packetNpc);
@@ -226,8 +224,13 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                 && type != Material.CAMPFIRE && type != Material.SOUL_CAMPFIRE;
     }
 
-    private PacketLocation packetLocation(org.bukkit.Location loc) {
-        return new PacketLocation(loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
+    private boolean containsEntityId(int id) {
+        for (ManagedNpc npc : npcs.values()) if (npc.packetNpc.getId() == id) return true;
+        return false;
+    }
+
+    private com.github.retrooper.packetevents.protocol.world.Location packetLocation(org.bukkit.Location loc) {
+        return new com.github.retrooper.packetevents.protocol.world.Location(loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
     }
 
     private void loadNpcs() {
