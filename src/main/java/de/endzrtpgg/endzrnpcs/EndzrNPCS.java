@@ -188,10 +188,10 @@ public final class EndzrNPCS extends JavaPlugin implements Listener, TabComplete
             int z = origin.getBlockZ() + ThreadLocalRandom.current().nextInt(-9, 10);
             int y = world.getHighestBlockYAt(x, z);
             Material floor = world.getBlockAt(x, y, z).getType();
-            Material feet = world.getBlockAt(x, y + 1, z).getType();
-            Material head = world.getBlockAt(x, y + 2, z).getType();
-            if (!floor.isSolid() || isHazard(floor) || !feet.isAir() && !feet.isPassable()
-                    || !head.isAir() && !head.isPassable()) continue;
+            var feetBlock = world.getBlockAt(x, y + 1, z);
+            var headBlock = world.getBlockAt(x, y + 2, z);
+            if (!floor.isSolid() || isHazard(floor) || !feetBlock.isPassable()
+                    || !headBlock.isPassable()) continue;
             npc.getNavigator().setTarget(new Location(world, x + 0.5, y + 1, z + 0.5, origin.getYaw(), origin.getPitch()));
             return;
         }
