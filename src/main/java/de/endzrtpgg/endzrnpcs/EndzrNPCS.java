@@ -106,12 +106,12 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                     int amount;
                     try { amount = Integer.parseInt(args[2]); } catch (NumberFormatException ex) { sender.sendMessage(PREFIX + ChatColor.RED + "Ungültige Anzahl."); return true; }
                     if (amount < 1 || amount > 25) { sender.sendMessage(PREFIX + "Erlaubt sind 1 bis 25 NPCs."); return true; }
-                    for (int i = 0; i < amount; i++) createNpc(player, randomName());
+                    for (int i = 0; i < amount; i++) createNpc(player, randomName(), randomSkinSource());
                     sender.sendMessage(PREFIX + ChatColor.GREEN + amount + " NPC(s) erstellt.");
                 } else if (args.length >= 2) {
                     if (!validName(args[1])) { sender.sendMessage(PREFIX + ChatColor.RED + "Name: 1–16 Zeichen, nur Buchstaben, Zahlen und _."); return true; }
                     if (npcs.containsKey(args[1].toLowerCase(Locale.ROOT))) { sender.sendMessage(PREFIX + ChatColor.RED + "Name existiert bereits."); return true; }
-                    createNpc(player, args[1]);
+                    createNpc(player, args[1], player.getName());
                     sender.sendMessage(PREFIX + ChatColor.GREEN + "NPC " + args[1] + " erstellt.");
                 } else sender.sendMessage(PREFIX + "Nutzung: /EndzrNPCS create <Name> oder create random <Anzahl>");
             }
@@ -277,17 +277,17 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         return properties;
     }
 
-    private void createNpc(Player creator, String name) {
+    private void createNpc(Player creator, String name, String skinSource) {
         int entityId = ThreadLocalRandom.current().nextInt(1_000_000, Integer.MAX_VALUE);
         while (containsEntityId(entityId)) entityId = ThreadLocalRandom.current().nextInt(1_000_000, Integer.MAX_VALUE);
         UUID uuid = UUID.randomUUID();
         UserProfile profile = new UserProfile(uuid, name);
-        List<TextureProperty> skin = fetchSkin(creator.getName());
+        List<TextureProperty> skin = fetchSkin(skinSource);
         if (!skin.isEmpty()) profile.setTextureProperties(skin);
         NPC packetNpc = new NPC(profile, entityId, Component.text(name));
         packetNpc.setNameColor(NamedTextColor.WHITE);
         ManagedNpc managed = new ManagedNpc(name, creator.getLocation().clone(), packetNpc);
-        managed.skinSource = creator.getName();
+        managed.skinSource = skinSource;
         npcs.put(name.toLowerCase(Locale.ROOT), managed);
         for (Player viewer : Bukkit.getOnlinePlayers()) if (viewer.getWorld().equals(creator.getWorld())) spawnFor(viewer, managed);
         saveNpcs();
@@ -520,6 +520,19 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
     }
 
     private boolean validName(String name) { return name.matches("[A-Za-z0-9_]{1,16}"); }
+
+    private String randomSkinSource() {
+        // Public Minecraft accounts used as skin sources; each NPC independently picks one.
+        String[] skins = {
+                "Notch", "jeb_", "Dinnerbone", "_Grumm", "Searge",
+                "Technoblade", "Dream", "GeorgeNotFound", "Sapnap", "BadBoyHalo",
+                "TommyInnit", "Tubbo", "Ranboo", "Philza", "CaptainSparklez",
+                "DanTDM", "Stampy", "MumboJumbo", "Grian", "GoodTimesWithScar",
+                "Aphmau", "ItsFunneh", "Preston", "PopularMMOs", "Vikkstar123",
+                "Skeppy", "BajanCanadian", "AntVenom", "TheOrionSound", "SmallishBeans"
+        };
+        return skins[ThreadLocalRandom.current().nextInt(skins.length)];
+    }
 
     private String randomName() {
         String[] a = {"Ender","Pixel","Block","Craft","Shadow","Frost","Nova","Lunar","Echo","Storm"};
