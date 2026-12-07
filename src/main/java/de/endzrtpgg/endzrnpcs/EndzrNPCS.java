@@ -8,6 +8,9 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientIn
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
 import com.github.retrooper.packetevents.protocol.npc.NPC;
 import com.github.retrooper.packetevents.protocol.player.UserProfile;
+import com.github.retrooper.packetevents.protocol.player.TextureProperty;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoRemove;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
@@ -27,6 +30,9 @@ import org.bukkit.util.Vector;
 
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 
 public final class EndzrNPCS extends JavaPlugin implements Listener {
     private static final String PREFIX = ChatColor.GOLD + "[Endzr-NPCS] " + ChatColor.RESET;
@@ -36,6 +42,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
     private final Map<String, Boolean> attackableOverrides = new HashMap<>();
     private boolean attackableAll = true;
     private PacketListenerAbstract interactionListener;
+    private final Map<String, List<TextureProperty>> skinCache = new HashMap<>();
 
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -228,12 +235,59 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         npc.packetNpc.setBoots(toPacketItem(npc.kit[5]));
     }
 
+    private List<TextureProperty> fetchSkin(String username) {
+        String key = username.toLowerCase(Locale.ROOT);
+        if (skinCache.containsKey(key)) return skinCache.get(key);
+        List<TextureProperty> properties = new ArrayList<>();
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL("https://api.mojang.com/users/profiles/minecraft/" + username).openConnection();
+            connection.setConnectTimeout(2500);
+            connection.setReadTimeout(2500);
+            connection.setRequestProperty("User-Agent", "Endzr-NPCS/1.0");
+            String profileJson = new String(connection.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            int idKey = profileJson.indexOf("\"id\"");
+            int idStart = idKey < 0 ? -1 : profileJson.indexOf('"', profileJson.indexOf(':', idKey) + 1);
+            int idEnd = idStart < 0 ? -1 : profileJson.indexOf('"', idStart + 1);
+            if (idStart < 0 || idEnd < 0) return properties;
+            String id = profileJson.substring(idStart + 1, idEnd);
+            connection.disconnect();
+            connection = (HttpURLConnection) new URL("https://sessionserver.mojang.com/session/minecraft/profile/" + id + "?unsigned=false").openConnection();
+            connection.setConnectTimeout(2500);
+            connection.setReadTimeout(2500);
+            connection.setRequestProperty("User-Agent", "Endzr-NPCS/1.0");
+            String sessionJson = new String(connection.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            int textureKey = sessionJson.indexOf("\"name\":\"textures\"");
+            int valueKey = textureKey < 0 ? -1 : sessionJson.indexOf("\"value\"", textureKey);
+            int valueStart = valueKey < 0 ? -1 : sessionJson.indexOf('"', sessionJson.indexOf(':', valueKey) + 1);
+            int valueEnd = valueStart < 0 ? -1 : sessionJson.indexOf('"', valueStart + 1);
+            int sigKey = textureKey < 0 ? -1 : sessionJson.indexOf("\"signature\"", textureKey);
+            int sigStart = sigKey < 0 ? -1 : sessionJson.indexOf('"', sessionJson.indexOf(':', sigKey) + 1);
+            int sigEnd = sigStart < 0 ? -1 : sessionJson.indexOf('"', sigStart + 1);
+            if (valueStart >= 0 && valueEnd > valueStart) {
+                String signature = sigStart >= 0 && sigEnd > sigStart ? sessionJson.substring(sigStart + 1, sigEnd) : null;
+                properties.add(new TextureProperty("textures", sessionJson.substring(valueStart + 1, valueEnd), signature));
+            }
+        } catch (Exception ex) {
+            getLogger().fine("Skin konnte für " + username + " nicht geladen werden: " + ex.getMessage());
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+        skinCache.put(key, properties);
+        return properties;
+    }
+
     private void createNpc(Player creator, String name) {
         int entityId = ThreadLocalRandom.current().nextInt(1_000_000, Integer.MAX_VALUE);
         while (containsEntityId(entityId)) entityId = ThreadLocalRandom.current().nextInt(1_000_000, Integer.MAX_VALUE);
         UUID uuid = UUID.randomUUID();
-        NPC packetNpc = new NPC(new UserProfile(uuid, name), entityId);
+        UserProfile profile = new UserProfile(uuid, name);
+        List<TextureProperty> skin = fetchSkin(creator.getName());
+        if (!skin.isEmpty()) profile.setTextureProperties(skin);
+        NPC packetNpc = new NPC(profile, entityId, Component.text(name));
+        packetNpc.setNameColor(NamedTextColor.WHITE);
         ManagedNpc managed = new ManagedNpc(name, creator.getLocation().clone(), packetNpc);
+        managed.skinSource = creator.getName();
         npcs.put(name.toLowerCase(Locale.ROOT), managed);
         for (Player viewer : Bukkit.getOnlinePlayers()) if (viewer.getWorld().equals(creator.getWorld())) spawnFor(viewer, managed);
         saveNpcs();
@@ -423,8 +477,14 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                         getConfig().getDouble(path + "x"), getConfig().getDouble(path + "y"),
                         getConfig().getDouble(path + "z"), (float) getConfig().getDouble(path + "yaw"),
                         (float) getConfig().getDouble(path + "pitch"));
-                NPC packetNpc = new NPC(new UserProfile(uuid, name), entityId);
+                UserProfile profile = new UserProfile(uuid, name);
+                String skinSource = getConfig().getString(path + "skin-source", "Steve");
+                List<TextureProperty> skin = fetchSkin(skinSource);
+                if (!skin.isEmpty()) profile.setTextureProperties(skin);
+                NPC packetNpc = new NPC(profile, entityId, Component.text(name));
+                packetNpc.setNameColor(NamedTextColor.WHITE);
                 ManagedNpc managed = new ManagedNpc(name, location, packetNpc);
+                managed.skinSource = skinSource;
                 managed.health = Math.max(0.0, Math.min(20.0, getConfig().getDouble(path + "health", 20.0)));
                 loadKit(managed, path);
                 npcs.put(key.toLowerCase(Locale.ROOT), managed);
@@ -445,6 +505,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
             ManagedNpc npc = entry.getValue();
             String path = "npcs." + entry.getKey() + ".";
             getConfig().set(path + "name", npc.name);
+            getConfig().set(path + "skin-source", npc.skinSource);
             getConfig().set(path + "uuid", npc.packetNpc.getProfile().getUUID().toString());
             getConfig().set(path + "entity-id", npc.packetNpc.getId());
             getConfig().set(path + "world", npc.location.getWorld().getName());
@@ -486,6 +547,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         private long lastAttack;
         private double health = 20.0;
         private org.bukkit.inventory.ItemStack[] kit = new org.bukkit.inventory.ItemStack[6];
+        private String skinSource = "Steve";
         private ManagedNpc(String name, org.bukkit.Location location, NPC packetNpc) {
             this.name = name; this.location = location; this.packetNpc = packetNpc;
         }
