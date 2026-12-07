@@ -174,8 +174,33 @@ public final class EndzrNPCS extends JavaPlugin implements Listener, TabComplete
                 if (distance < best) { best = distance; nearest = player; }
             }
             if (nearest != null) navigate(npc, nearest);
-            else if (npc.getNavigator().isNavigating()) npc.getNavigator().cancelNavigation();
+            else if (!npc.getNavigator().isNavigating()) wander(npc);
         }
+    }
+
+    private void wander(NPC npc) {
+        if (!npc.isSpawned() || npc.getEntity() == null) return;
+        Location origin = npc.getEntity().getLocation();
+        World world = origin.getWorld();
+        if (world == null) return;
+        for (int attempt = 0; attempt < 8; attempt++) {
+            int x = origin.getBlockX() + ThreadLocalRandom.current().nextInt(-9, 10);
+            int z = origin.getBlockZ() + ThreadLocalRandom.current().nextInt(-9, 10);
+            int y = world.getHighestBlockYAt(x, z);
+            Material floor = world.getBlockAt(x, y, z).getType();
+            Material feet = world.getBlockAt(x, y + 1, z).getType();
+            Material head = world.getBlockAt(x, y + 2, z).getType();
+            if (!floor.isSolid() || isHazard(floor) || !feet.isAir() && !feet.isPassable()
+                    || !head.isAir() && !head.isPassable()) continue;
+            npc.getNavigator().setTarget(new Location(world, x + 0.5, y + 1, z + 0.5, origin.getYaw(), origin.getPitch()));
+            return;
+        }
+    }
+
+    private boolean isHazard(Material material) {
+        return material == Material.LAVA || material == Material.MAGMA_BLOCK
+                || material == Material.FIRE || material == Material.SOUL_FIRE
+                || material == Material.CAMPFIRE || material == Material.SOUL_CAMPFIRE;
     }
 
     @EventHandler public void onNpcDamage(EntityDamageByEntityEvent event) {
