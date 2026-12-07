@@ -347,24 +347,36 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
     }
 
     private void moveToward(ManagedNpc npc, org.bukkit.Location destination) {
-        Vector direction = destination.toVector().subtract(npc.location.toVector());
-        direction.setY(0);
-        if (direction.lengthSquared() < 0.0001) return;
-        direction.normalize().multiply(0.16);
-        org.bukkit.Location next = npc.location.clone().add(direction);
-        Block floor = next.clone().subtract(0, 1, 0).getBlock();
-        Block feet = next.getBlock();
-        Block head = next.clone().add(0, 1, 0).getBlock();
-        if ((!feet.isPassable() || !head.isPassable()) && floor.getType().isSolid()) {
-            next.add(0, 1, 0); // simple step-up over a one-block obstacle
-            feet = next.getBlock(); head = next.clone().add(0, 1, 0).getBlock();
+        Vector base = destination.toVector().subtract(npc.location.toVector());
+        base.setY(0);
+        if (base.lengthSquared() < 0.0001) return;
+        base.normalize();
+        // Try the direct route first, then side-steps to get around simple obstacles.
+        double[] angles = {0, 35, -35, 70, -70, 110, -110, 180};
+        for (double angle : angles) {
+            Vector direction = base.clone().rotateAroundY(Math.toRadians(angle)).multiply(0.16);
+            org.bukkit.Location next = npc.location.clone().add(direction);
+            Block floor = next.clone().subtract(0, 1, 0).getBlock();
+            Block feet = next.getBlock();
+            Block head = next.clone().add(0, 1, 0).getBlock();
+            if ((!feet.isPassable() || !head.isPassable()) && floor.getType().isSolid()) {
+                next.add(0, 1, 0);
+                floor = next.clone().subtract(0, 1, 0).getBlock();
+                feet = next.getBlock();
+                head = next.clone().add(0, 1, 0).getBlock();
+            }
+            if (safeGround(floor) && feet.isPassable() && head.isPassable()
+                    && feet.getType() != Material.WATER && feet.getType() != Material.LAVA
+                    && head.getType() != Material.WATER && head.getType() != Material.LAVA) {
+                npc.location.setX(next.getX());
+                npc.location.setY(next.getY());
+                npc.location.setZ(next.getZ());
+                npc.location.setYaw((float) Math.toDegrees(Math.atan2(-direction.getX(), direction.getZ())));
+                return;
+            }
         }
-        if (safeGround(floor) && feet.isPassable() && head.isPassable()) {
-            npc.location.setX(next.getX()); npc.location.setY(next.getY()); npc.location.setZ(next.getZ());
-            npc.location.setYaw((float) Math.toDegrees(Math.atan2(-direction.getX(), direction.getZ())));
-        } else if (npc.destination != null && npc.location.distanceSquared(npc.destination) < 9) {
-            npc.destination = randomDestination(npc.location);
-        }
+        // No safe adjacent step: abandon the current wandering destination and retry elsewhere.
+        if (npc.destination != null) npc.destination = randomDestination(npc.location);
     }
 
     private org.bukkit.Location randomDestination(org.bukkit.Location origin) {
