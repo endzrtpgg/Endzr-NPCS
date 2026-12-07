@@ -1,6 +1,10 @@
 package de.endzrtpgg.endzrnpcs;
 
 import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.event.PacketListenerAbstract;
+import com.github.retrooper.packetevents.event.PacketReceiveEvent;
+import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 import com.github.retrooper.packetevents.protocol.npc.NPC;
 import com.github.retrooper.packetevents.protocol.player.UserProfile;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoRemove;
@@ -29,6 +33,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
     private final Map<String, UUID> targets = new HashMap<>();
     private final Map<String, Boolean> attackableOverrides = new HashMap<>();
     private boolean attackableAll = true;
+    private PacketListenerAbstract interactionListener;
 
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -41,12 +46,27 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         loadNpcs();
         Objects.requireNonNull(getCommand("endzrnpcs")).setExecutor(this::command);
         Bukkit.getPluginManager().registerEvents(this, this);
+        interactionListener = new PacketListenerAbstract() {
+            @Override public void onPacketReceive(PacketReceiveEvent event) {
+                if (event.getPacketType() != PacketType.Play.Client.INTERACT_ENTITY) return;
+                WrapperPlayClientInteractEntity packet = new WrapperPlayClientInteractEntity(event);
+                if (packet.getAction() != WrapperPlayClientInteractEntity.InteractAction.ATTACK) return;
+                ManagedNpc npc = findNpcByEntityId(packet.getEntityId());
+                if (npc == null) return;
+                event.setCancelled(true);
+                Player attacker = event.getPlayer();
+                if (attacker == null) return;
+                Bukkit.getScheduler().runTask(EndzrNPCS.this, () -> handleNpcHit(attacker, npc));
+            }
+        };
+        PacketEvents.getAPI().getEventManager().registerListener(interactionListener);
         for (Player player : Bukkit.getOnlinePlayers()) spawnFor(player);
         Bukkit.getScheduler().runTaskTimer(this, this::tickAi, 5L, 5L);
         getLogger().info("Endzr-NPCS enabled. PacketEvents is providing player-NPC packets.");
     }
 
     @Override public void onDisable() {
+        if (interactionListener != null) PacketEvents.getAPI().getEventManager().unregisterListener(interactionListener);
         for (Player player : Bukkit.getOnlinePlayers()) despawnFor(player);
         saveNpcs();
     }
@@ -199,6 +219,33 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         }
     }
 
+    private ManagedNpc findNpcByEntityId(int entityId) {
+        for (ManagedNpc npc : npcs.values()) if (npc.packetNpc.getId() == entityId) return npc;
+        return null;
+    }
+
+    private void handleNpcHit(Player attacker, ManagedNpc npc) {
+        if (!attacker.isOnline() || !npcs.containsKey(npc.name.toLowerCase(Locale.ROOT))) return;
+        String key = npc.name.toLowerCase(Locale.ROOT);
+        boolean canBeHit = attackableOverrides.getOrDefault(key, attackableAll);
+        if (!canBeHit) {
+            attacker.sendMessage(PREFIX + ChatColor.RED + "Dieser NPC kann nicht angegriffen werden.");
+            return;
+        }
+        if (!attacker.getWorld().equals(npc.location.getWorld()) || attacker.getLocation().distanceSquared(npc.location) > 25) return;
+        double damage = Math.max(1.0, attacker.getAttackCooldown() * 4.0);
+        npc.health -= damage;
+        attacker.sendMessage(PREFIX + ChatColor.YELLOW + npc.name + ": " + Math.max(0, (int) Math.ceil(npc.health)) + "/20 HP");
+        if (npc.health <= 0) {
+            despawnEverywhere(npc);
+            npcs.remove(key);
+            targets.remove(key);
+            attackableOverrides.remove(key);
+            saveNpcs();
+            attacker.sendMessage(PREFIX + ChatColor.GREEN + npc.name + " wurde besiegt.");
+        }
+    }
+
     private void tickAi() {
         for (ManagedNpc npc : npcs.values()) {
             String npcKey = npc.name.toLowerCase(Locale.ROOT);
@@ -292,7 +339,9 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
                         getConfig().getDouble(path + "z"), (float) getConfig().getDouble(path + "yaw"),
                         (float) getConfig().getDouble(path + "pitch"));
                 NPC packetNpc = new NPC(new UserProfile(uuid, name), entityId);
-                npcs.put(key.toLowerCase(Locale.ROOT), new ManagedNpc(name, location, packetNpc));
+                ManagedNpc managed = new ManagedNpc(name, location, packetNpc);
+                managed.health = Math.max(0.0, Math.min(20.0, getConfig().getDouble(path + "health", 20.0)));
+                npcs.put(key.toLowerCase(Locale.ROOT), managed);
             } catch (RuntimeException ex) {
                 getLogger().warning("NPC-Daten konnten nicht geladen werden: " + key);
             }
@@ -316,6 +365,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
             getConfig().set(path + "x", npc.location.getX()); getConfig().set(path + "y", npc.location.getY());
             getConfig().set(path + "z", npc.location.getZ()); getConfig().set(path + "yaw", npc.location.getYaw());
             getConfig().set(path + "pitch", npc.location.getPitch());
+            getConfig().set(path + "health", npc.health);
         }
         saveConfig();
     }
@@ -345,6 +395,7 @@ public final class EndzrNPCS extends JavaPlugin implements Listener {
         private final NPC packetNpc;
         private org.bukkit.Location destination;
         private long lastAttack;
+        private double health = 20.0;
         private ManagedNpc(String name, org.bukkit.Location location, NPC packetNpc) {
             this.name = name; this.location = location; this.packetNpc = packetNpc;
         }
